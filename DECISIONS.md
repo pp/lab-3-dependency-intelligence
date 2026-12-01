@@ -10,10 +10,12 @@ verification. “The AI suggested it” is not a rationale.
   once. It does not say whether the limit is per scan call or per scanner.
 - Options considered: (a) a semaphore created inside each `scan` call; (b) one
   semaphore owned by the `DependencyScanner` and shared by all concurrent scans.
-- Decision: (b). The scanner owns one semaphore of `max_concurrent_packages`
-  and every package assessment from any scan acquires it. Single-flight loads run
-  outside the semaphore, so a coalesced waiter that holds a slot cannot deadlock
-  the load it is waiting for.
+- Decision: (b), applied to package loads. The scanner owns one semaphore of
+  `max_concurrent_packages`; a package load (the three concurrent source
+  operations for one coordinate) holds a slot for its duration, whichever scan
+  started it. Cache hits and coalesced waiters do not hold a slot: the single
+  in-flight load per coordinate does. Waiters therefore cannot deadlock the load
+  they wait for, and coalescing behaves the same for every limit.
 - Consequences and risk: concurrent API requests share the bound, so total
   upstream pressure is bounded for the process, at the cost that one large scan
   can delay another. The HTTP pool is bounded separately; with the default 8
