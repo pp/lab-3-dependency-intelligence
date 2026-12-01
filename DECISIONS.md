@@ -74,3 +74,23 @@ verification. “The AI suggested it” is not a rationale.
   AC-05.
 - Evidence that will verify it: deps.dev adapter unit tests for mismatched
   identity and double failure; scanner test for the cache re-check race.
+
+## Decision 4
+
+- Context: SPEC 5 requires that cancelling a scan "cancels and awaits" its
+  outstanding child tasks. The supplied `SingleFlight._release` cancels the shared
+  load task when the last waiter leaves but returns without awaiting it. A probe
+  showed source operations only observe cancellation one event-loop tick after
+  the cancelled caller has already returned.
+- Options considered: (a) leave `singleflight.py` as supplied and accept the
+  one-tick gap; (b) await the cancelled load task in `_release`, outside the
+  per-flight lock so other keys are not blocked.
+- Decision: (b). `_release` removes the flight, cancels its task when the last
+  waiter leaves, then waits for that task to finish. Waiter counting, result
+  sharing, and the public `run` signature are unchanged.
+- Consequences and risk: a cancelled caller now returns only after source
+  coroutines have unwound, so a source that ignores cancellation could delay it;
+  the supplied HTTP client honors cancellation.
+- Specification or acceptance criteria affected: SPEC 5; AC-08.
+- Evidence that will verify it: `tests/test_singleflight_unit.py` asserts the
+  sources have observed cancellation as soon as the cancelled caller returns.
