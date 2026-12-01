@@ -5,27 +5,66 @@ verification. “The AI suggested it” is not a rationale.
 
 ## Decision 1
 
-- Context:
-- Options considered:
-- Decision:
-- Consequences and risk:
-- Specification or acceptance criteria affected:
-- Evidence that will verify it:
+- Context: SPEC 5 says packages are scanned concurrently with a configurable
+  positive package limit and AC-04 says no more than that many packages run at
+  once. It does not say whether the limit is per scan call or per scanner.
+- Options considered: (a) a semaphore created inside each `scan` call; (b) one
+  semaphore owned by the `DependencyScanner` and shared by all concurrent scans.
+- Decision: (b). The scanner owns one semaphore of `max_concurrent_packages`
+  and every package assessment from any scan acquires it. Single-flight loads run
+  outside the semaphore, so a coalesced waiter that holds a slot cannot deadlock
+  the load it is waiting for.
+- Consequences and risk: concurrent API requests share the bound, so total
+  upstream pressure is bounded for the process, at the cost that one large scan
+  can delay another. The HTTP pool is bounded separately; with the default 8
+  packages and up to four requests per package the default 24-connection pool
+  can queue requests (see EVIDENCE.md for the remaining production risk).
+- Specification or acceptance criteria affected: SPEC 5, AC-04.
+- Evidence that will verify it: `test_package_limit_and_order_are_preserved`,
+  plus a unit test running two overlapping scans against one scanner.
 
 ## Decision 2
 
-- Context:
-- Options considered:
-- Decision:
-- Consequences and risk:
-- Specification or acceptance criteria affected:
-- Evidence that will verify it:
+- Context: `ProjectScanReport.status` treats any non-`None` assessment as useful
+  data, and SPEC 2 says an empty successful source answer (`[]`) is trustworthy
+  while a failed source is `null`.
+- Options considered: (a) always build a `PackageAssessment`, even when every
+  source failed; (b) return `assessment=None` when every source failed.
+- Decision: (b). If all three sources fail the result has `assessment=None` and
+  three attributed failures; otherwise the assessment carries `None` for each
+  failed source and a real value (including `()` for OSV) for each successful one.
+  Only an assessment with all three sources successful is written to the cache.
+  An unexpected non-source exception becomes a non-retryable `unexpected` failure
+  with a fixed safe detail (never the exception text); cancellation is never
+  swallowed.
+- Consequences and risk: a package where only OSV answered `[]` counts as
+  `partial`, not `failed`. This matches the SPEC wording that any useful data
+  makes the report partial.
+- Specification or acceptance criteria affected: SPEC 2, 6, 7; AC-05, AC-06,
+  AC-07.
+- Evidence that will verify it: orchestration unit tests for all-failed,
+  one-failed, and unexpected-exception cases; the API 503/200 acceptance tests.
 
 ## Decision 3
 
-- Context:
-- Options considered:
-- Decision:
-- Consequences and risk:
-- Specification or acceptance criteria affected:
-- Evidence that will verify it:
+- Context: deps.dev responses echo a `versionKey`; `upstream_models.VersionKey`
+  exposes `coordinate()` for it. Two independent deps.dev requests can both fail.
+  A concurrent miss can also land just after another load stored its result.
+- Options considered: trust the response body versus compare it to the requested
+  coordinate; report either or both endpoint failures; skip or perform a second
+  cache read inside the single-flight load.
+- Decision: (1) a deps.dev metadata or graph root whose `versionKey` does not
+  normalize to the requested coordinate, or cannot be normalized at all, is an
+  `invalid_response`. (2) The source yields one failure per source; when both
+  endpoint requests fail the metadata endpoint failure is reported (deterministic
+  order) and the sibling request is cancelled and awaited. (3) The load function
+  re-checks the cache before calling sources; a hit found there is reported as
+  `hit`, so no duplicate upstream work happens in that race.
+- Consequences and risk: a legitimate upstream that returns a differently
+  normalized name would be rejected; canonicalization through
+  `DependencyCoordinate` makes this unlikely. Reporting one failure per source
+  matches the per-source attribution in SPEC 7.
+- Specification or acceptance criteria affected: SPEC 4.3, 5, 6; AC-02, AC-03,
+  AC-05.
+- Evidence that will verify it: deps.dev adapter unit tests for mismatched
+  identity and double failure; scanner test for the cache re-check race.
