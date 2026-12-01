@@ -57,7 +57,11 @@ verification. “The AI suggested it” is not a rationale.
   normalize to the requested coordinate, or cannot be normalized at all, is an
   `invalid_response`. (2) The source yields one failure per source; when both
   endpoint requests fail the metadata endpoint failure is reported (deterministic
-  order) and the sibling request is cancelled and awaited. (3) The load function
+  order). Both requests run to completion before the outcome is decided, so the
+  reported failure never depends on which request happened to fail first; if the
+  caller is cancelled, both requests are cancelled and awaited. Identity is
+  compared by normalized name and PEP 440 version equality, not string equality.
+  (3) The load function
   re-checks the cache before calling sources; a hit found there is reported as
   `hit`, so no duplicate upstream work happens in that race.
 - Consequences and risk: a legitimate upstream that returns a differently
