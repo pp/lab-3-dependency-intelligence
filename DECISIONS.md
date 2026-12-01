@@ -94,3 +94,24 @@ verification. “The AI suggested it” is not a rationale.
 - Specification or acceptance criteria affected: SPEC 5; AC-08.
 - Evidence that will verify it: `tests/test_singleflight_unit.py` asserts the
   sources have observed cancellation as soon as the cancelled caller returns.
+
+## Decision 5
+
+- Context: the default settings allow 8 concurrent package loads, each issuing up
+  to four upstream requests at once (PyPI, OSV, and two deps.dev endpoints), but
+  the shared HTTP pool defaults to 24 connections. The supplied `httpx` timeout
+  also applies to waiting for a pooled connection.
+- Options considered: (a) change the supplied composition-root defaults;
+  (b) leave them and record the limitation.
+- Decision: (b). The pool bound is a required, supplied safety limit (SPEC 5) and
+  the right size depends on deployment and upstream latency. With healthy
+  upstreams the queue drains quickly and no failure occurs; the deterministic
+  evidence runs never exceeded it.
+- Consequences and risk: under slow upstreams and a full package limit, a request
+  may wait for a connection until the request timeout and then be reported as a
+  retryable `timeout` failure for that source even though the upstream was not
+  consulted. Operators should keep `MAX_HTTP_CONNECTIONS` at or above four times
+  `MAX_CONCURRENT_PACKAGES` or raise the request timeout. This is recorded as the
+  remaining production risk in EVIDENCE.md.
+- Specification or acceptance criteria affected: SPEC 5, 7.
+- Evidence that will verify it: none by test; documented limitation only.
