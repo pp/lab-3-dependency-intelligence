@@ -5,7 +5,7 @@
 | Command | Exit | Concise result |
 | --- | ---: | --- |
 | `uv run ruff check .` | 0 | All checks passed! |
-| `uv run ruff format --check .` | 0 | 39 files already formatted |
+| `uv run ruff format --check .` | 0 | 40 files already formatted |
 | `uv run mypy src tests checks` | 0 | Success: no issues found in 33 source files (strict) |
 | `uv run pytest` | 0 | 113 passed |
 
