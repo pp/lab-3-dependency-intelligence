@@ -37,7 +37,10 @@ class SingleFlight[K, V]:
             if self._flights.get(key) is not flight:
                 return
             flight.waiters -= 1
-            if flight.waiters == 0:
-                if not flight.task.done():
-                    flight.task.cancel()
-                del self._flights[key]
+            if flight.waiters > 0:
+                return
+            del self._flights[key]
+            if flight.task.done():
+                return
+            flight.task.cancel()
+        await asyncio.wait((flight.task,))
